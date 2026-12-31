@@ -38,3 +38,54 @@ jobs:
           name: playwright-test-results
           path: test-results/
           retention-days: 7
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build --tag invoice-ledger:ci .
+
+      - name: Smoke test container
+        run: |
+          set -euo pipefail
+          docker run -d --name invoice-ledger -p 8080:80 invoice-ledger:ci
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/; then break; fi
+            sleep 1
+          done
+
+          echo "== 入口页 =="
+          curl -fsS -o /tmp/index.html -D /tmp/index.headers http://127.0.0.1:8080/
+          grep -q '<div id="root">' /tmp/index.html
+          grep -qi 'cache-control: no-cache' /tmp/index.headers
+          grep -qi 'x-content-type-options: nosniff' /tmp/index.headers
+
+          echo "== 入口 JS（gzip + 长缓存）=="
+          JS=$(docker exec invoice-ledger sh -c 'ls /usr/share/nginx/html/assets/*.js | head -1 | xargs basename')
+          curl -fsS -o /dev/null -D - -H 'Accept-Encoding: gzip' "http://127.0.0.1:8080/assets/$JS" > /tmp/js.headers
+          grep -qi 'content-type: application/javascript' /tmp/js.headers
+          grep -qi 'content-encoding: gzip' /tmp/js.headers
+          grep -qi 'cache-control: max-age=31536000' /tmp/js.headers
+
+          echo "== pdf.js worker（.mjs 必须为 JavaScript MIME）=="
+          MJS=$(docker exec invoice-ledger sh -c 'ls /usr/share/nginx/html/assets/*.mjs | head -1 | xargs basename')
+          CT=$(curl -fsS -o /dev/null -w '%{content_type}' "http://127.0.0.1:8080/assets/$MJS")
+          echo "$CT"
+          echo "$CT" | grep -q 'application/javascript'
+
+          echo "== pdf.js 运行时资源与示例发票 =="
+          WASM_CT=$(curl -fsS -o /dev/null -w '%{content_type}' http://127.0.0.1:8080/pdfjs/wasm/openjpeg.wasm)
+          echo "$WASM_CT"
+          echo "$WASM_CT" | grep -q 'application/wasm'
+          curl -fsS -o /tmp/manifest.json http://127.0.0.1:8080/samples/manifest.json
+          grep -q '"files"' /tmp/manifest.json
+
+          echo "== 健康检查 =="
+          docker exec invoice-ledger wget -q -O /dev/null http://127.0.0.1/
+          echo "container smoke test passed"
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs invoice-ledger || true

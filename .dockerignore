@@ -1,0 +1,21 @@
+# 构建上下文排除项：减小上下文体积，并避免本机依赖 / 产物进入镜像
+node_modules
+dist
+.vite
+coverage
+test-results
+playwright-report
+blob-report
+.playwright
+_edgeprof*
+
+.git
+.github
+.workbuddy-ai
+docs
+*.log
+.DS_Store
+Thumbs.db
+
+# 本机生成的 pdf.js 资源由镜像构建时的 prebuild 重新复制
+public/pdfjs

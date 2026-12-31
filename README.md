@@ -78,6 +78,44 @@ npm run dev                      # 启动开发服务器
 
 > 端到端测试本地默认使用系统已安装的 Microsoft Edge（`channel: 'msedge'`），无需额外下载浏览器；CI 环境（`CI=true`）自动改用 Chromium。
 
+## Docker 部署
+
+镜像为多阶段构建：`node:22-alpine` 安装依赖并执行 `npm run build`，运行阶段仅保留 `nginx:1.28-alpine` 与 `dist/` 静态产物（约 60 MB）。
+
+**方式一：Docker Compose（推荐）**
+
+```bash
+docker compose up -d --build        # 默认映射到宿主机 8080 端口
+PORT=9000 docker compose up -d      # 自定义宿主机端口
+docker compose logs -f              # 查看日志
+docker compose down                 # 停止并移除容器
+```
+
+**方式二：docker build / docker run**
+
+```bash
+docker build -t invoice-ledger .
+docker run -d --name invoice-ledger -p 8080:80 --restart unless-stopped invoice-ledger
+# 或直接从仓库拉取构建：docker build -t invoice-ledger https://github.com/gxhjp2020/invoice-ledger.git
+```
+
+启动后访问 `http://localhost:8080`。升级版本：`git pull && docker compose up -d --build`。
+
+**镜像内包含的站点配置**（`docker/nginx.conf`）：
+
+| 项目 | 行为 |
+| --- | --- |
+| 入口页 `/index.html` | `Cache-Control: no-cache`，重新部署后立即生效 |
+| `/assets/*`（带内容哈希） | `max-age=31536000` 长期缓存；文本资源 gzip 压缩 |
+| `/pdfjs/*`（cmaps / standard_fonts / wasm） | 缓存 30 天；补充 `.mjs` → `application/javascript` 映射，保证 pdf.js worker 正常加载 |
+| 安全响应头 | `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`，隐藏 `Server` 版本号 |
+| 未知路径 | 回退到 `index.html`（应用使用 hash 路由，无服务端路由依赖） |
+| 健康检查 | 容器内置 `HEALTHCHECK`：`wget -q -O /dev/null http://127.0.0.1/` |
+
+**注意**：本应用是纯前端本地处理，**发票数据保存在使用者浏览器的 IndexedDB 中，不在容器里**，因此不需要挂载数据卷；删除或重建容器不会影响已导入的数据，但浏览器数据需通过应用内「导出备份」迁移。镜像不依赖任何外部网络，可离线运行；放在反向代理（Nginx / Caddy / Traefik）之后时，直接代理到容器 80 端口即可，构建产物使用相对路径并采用 hash 路由，挂在任意子路径下也能正常工作。
+
+相关文件：`Dockerfile`、`docker/nginx.conf`、`docker-compose.yml`、`.dockerignore`。CI 的 `docker` 任务会在每次提交时构建镜像并对容器做冒烟测试（入口页、gzip 与缓存头、`.mjs` MIME、wasm、示例清单、健康检查）。
+
 ## 在线体验
 
 GitHub Pages：<https://gxhjp2020.github.io/invoice-ledger/>
