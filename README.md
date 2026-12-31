@@ -95,6 +95,8 @@ docker run -d --name invoice-ledger --restart unless-stopped \
   ghcr.io/gxhjp2020/invoice-ledger:1.1.0
 ```
 
+> 已发布镜像为 `linux/amd64`，标签有版本号（如 `1.1.0`）与 `latest`；ARM 架构服务器请使用下方的 Compose 本地构建，或直接使用 Release 中的静态包。
+
 ### 方式二：Docker Compose（克隆仓库，本地构建或拉取镜像）
 
 ```bash
