@@ -1,0 +1,56 @@
+{
+  "name": "invoice-ledger",
+  "private": false,
+  "version": "1.0.0",
+  "description": "发票分类报销助手：纯前端本地处理 PDF 发票，自动识别、分类统计、智能匹配报销方案并合并打印",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gxhjp2020/invoice-ledger.git"
+  },
+  "homepage": "https://gxhjp2020.github.io/invoice-ledger/",
+  "bugs": {
+    "url": "https://github.com/gxhjp2020/invoice-ledger/issues"
+  },
+  "keywords": [
+    "invoice",
+    "reimbursement",
+    "pdf",
+    "react",
+    "typescript",
+    "local-first",
+    "indexeddb"
+  ],
+  "scripts": {
+    "prepare:assets": "node scripts/copy-pdfjs-assets.mjs",
+    "predev": "npm run prepare:assets",
+    "dev": "vite",
+    "prebuild": "npm run prepare:assets",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "pretest:e2e": "npm run build",
+    "test:e2e": "playwright test",
+    "samples": "node scripts/make-samples.mjs"
+  },
+  "dependencies": {
+    "idb": "^8.0.3",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^8.4.6",
+    "vitest": "^4.0.0"
+  }
+}
