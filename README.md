@@ -141,7 +141,6 @@ e2e/            Playwright 端到端测试
 
 ## 致谢
 
-- 项目灵感来源于 [Tom-wc/fpzs](https://github.com/Tom-wc/fpzs)（发票打印工具）。原项目未声明开源许可（All Rights Reserved），本项目为**独立实现**，未复制其代码或资源，仅参考了「选择发票 → 合并打印」的产品思路。
 - 依赖的开源项目：[pdf.js](https://github.com/mozilla/pdf.js)、[pdf-lib](https://github.com/Hopding/pdf-lib)、[React](https://react.dev)、[Vite](https://vite.dev)、[Playwright](https://playwright.dev)、[Vitest](https://vitest.dev)。
 
 ## 许可
