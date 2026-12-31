@@ -24,7 +24,7 @@ interface ImportSummary {
 }
 
 export function InvoicesPage() {
-  const { invoices, categories, categoryMap, reimbursements, importFiles, updateInvoice, deleteInvoice } = useApp();
+  const { invoices, categories, categoryMap, reimbursements, importFiles, updateInvoice, deleteInvoice, deleteInvoices } = useApp();
   const yearNow = currentYear();
   const years = useMemo(() => availableYears(invoices, yearNow), [invoices, yearNow]);
 
@@ -38,6 +38,22 @@ export function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [preview, setPreview] = useState<Invoice | null>(null);
   const [editing, setEditing] = useState<Invoice | null>(null);
+  // 勾选的发票 id（仅未报销发票可勾选，已报销发票处于锁定状态不可删除）
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [batchDeleting, setBatchDeleting] = useState(false);
+
+  // 发票被删除 / 撤销后，清理已不存在的勾选项
+  useEffect(() => {
+    setSelected((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (invoices.some((i) => i.id === id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [invoices]);
 
   // 从总览「上传发票」跳转过来时自动打开文件选择框
   useEffect(() => {
@@ -134,9 +150,73 @@ export function InvoicesPage() {
     if (!ok) return;
     try {
       await deleteInvoice(inv.id);
+      setSelected((prev) => {
+        if (!prev.has(inv.id)) return prev;
+        const next = new Set(prev);
+        next.delete(inv.id);
+        return next;
+      });
       toast.success('发票已删除');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '删除失败');
+    }
+  };
+
+  // ---------- 多选与批量删除 ----------
+  const invoiceMap = useMemo(() => new Map(invoices.map((i) => [i.id, i])), [invoices]);
+  /** 当前筛选结果中可删除（未报销）的发票 */
+  const deletableVisible = useMemo(() => visible.filter((i) => i.status !== 'reimbursed'), [visible]);
+  const selectedList = useMemo(
+    () => Array.from(selected).map((id) => invoiceMap.get(id)).filter((i): i is Invoice => !!i),
+    [selected, invoiceMap],
+  );
+  const selectedVisibleCount = deletableVisible.filter((i) => selected.has(i.id)).length;
+  const allVisibleSelected = deletableVisible.length > 0 && selectedVisibleCount === deletableVisible.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+  const selectedTotalCents = selectedList.reduce((s, i) => s + i.amountCents, 0);
+  const hiddenSelectedCount = selectedList.length - selectedVisibleCount;
+
+  const toggleOne = (inv: Invoice) => {
+    if (inv.status === 'reimbursed') return;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(inv.id)) next.delete(inv.id);
+      else next.add(inv.id);
+      return next;
+    });
+  };
+
+  const toggleAllVisible = () => {
+    setSelected((prev) => {
+      if (allVisibleSelected) {
+        const next = new Set(prev);
+        for (const i of deletableVisible) next.delete(i.id);
+        return next;
+      }
+      return new Set([...prev, ...deletableVisible.map((i) => i.id)]);
+    });
+  };
+
+  const handleBatchDelete = async () => {
+    const count = selectedList.length;
+    if (count === 0) return;
+    const preview = selectedList
+      .slice(0, 3)
+      .map((i) => `${i.itemName || '未识别项目'} · ${formatYuan(i.amountCents)}`)
+      .join('\n');
+    const ok = window.confirm(
+      `确定删除所选的 ${count} 张发票吗？\n\n合计 ${formatYuan(selectedTotalCents)}\n${preview}${count > 3 ? `\n… 等 ${count} 张` : ''}\n\n删除后不可恢复。`,
+    );
+    if (!ok) return;
+    setBatchDeleting(true);
+    try {
+      const removed = await deleteInvoices(selectedList.map((i) => i.id));
+      setSelected(new Set());
+      toast.success(`已删除 ${removed} 张发票，合计 ${formatYuan(selectedTotalCents)}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '批量删除失败');
+    } finally {
+      setBatchDeleting(false);
     }
   };
 
@@ -282,6 +362,24 @@ export function InvoicesPage() {
           </div>
         </div>
 
+        {selectedList.length > 0 ? (
+          <div className="bulk-bar" data-testid="bulk-bar">
+            <Icon name="check" size={16} />
+            <span>
+              已选 <b>{selectedList.length}</b> 张 · 合计 <b>{formatYuan(selectedTotalCents)}</b>
+              {hiddenSelectedCount > 0 ? <span className="bulk-hint">（其中 {hiddenSelectedCount} 张不在当前筛选结果内）</span> : null}
+            </span>
+            <div className="filter-spacer" />
+            <button className="btn btn-ghost btn-sm" type="button" disabled={batchDeleting} onClick={() => setSelected(new Set())}>
+              取消选择
+            </button>
+            <button className="btn btn-danger btn-sm" type="button" disabled={batchDeleting} onClick={handleBatchDelete}>
+              {batchDeleting ? <span className="spinner sm" /> : <Icon name="trash" size={14} />}
+              删除所选（{selectedList.length}）
+            </button>
+          </div>
+        ) : null}
+
         {invoices.length === 0 ? (
           <div className="empty">
             <div className="empty-icon">
@@ -306,6 +404,27 @@ export function InvoicesPage() {
             <table className="table">
               <thead>
                 <tr>
+                  <th className="sel-col">
+                    <input
+                      type="checkbox"
+                      className="row-check"
+                      checked={allVisibleSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someVisibleSelected;
+                      }}
+                      disabled={deletableVisible.length === 0}
+                      onChange={toggleAllVisible}
+                      title={
+                        deletableVisible.length === 0
+                          ? '当前没有可删除的发票'
+                          : allVisibleSelected
+                            ? '取消全选'
+                            : '全选当前筛选结果中的未报销发票'
+                      }
+                      aria-label="全选当前列表中的未报销发票"
+                      data-testid="select-all"
+                    />
+                  </th>
                   <th>开票日期</th>
                   <th>内容名称 / 销售方</th>
                   <th>发票号码</th>
@@ -322,7 +441,23 @@ export function InvoicesPage() {
                   const locked = inv.status === 'reimbursed';
                   const warningsTitle = inv.warnings.join('；');
                   return (
-                    <tr key={inv.id} data-invoice-number={inv.invoiceNumber} data-status={inv.status}>
+                    <tr
+                      key={inv.id}
+                      data-invoice-number={inv.invoiceNumber}
+                      data-status={inv.status}
+                      className={selected.has(inv.id) ? 'is-selected' : undefined}
+                    >
+                      <td className="sel-col">
+                        <input
+                          type="checkbox"
+                          className="row-check"
+                          checked={selected.has(inv.id)}
+                          disabled={locked}
+                          onChange={() => toggleOne(inv)}
+                          title={locked ? '已报销发票不可删除，请先撤销报销' : '选择这张发票'}
+                          aria-label={`选择发票 ${inv.itemName || inv.fileName}`}
+                        />
+                      </td>
                       <td className="nowrap">
                         <span style={{ fontSize: 13 }}>{inv.date || <span className="muted">—</span>}</span>
                         {inv.warnings.length > 0 ? (

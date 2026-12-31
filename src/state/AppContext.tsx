@@ -8,6 +8,7 @@ import {
   putInvoice,
   putInvoices,
   removeInvoice,
+  removeInvoices,
   replaceAllData,
   saveCategories as dbSaveCategories,
   undoReimbursement as dbUndoReimbursement,
@@ -34,6 +35,8 @@ interface AppContextValue {
   updateInvoice: (id: string, patch: InvoicePatch) => Promise<void>;
   reclassifyInvoice: (id: string) => Promise<void>;
   deleteInvoice: (id: string) => Promise<void>;
+  /** 批量删除未报销发票；若包含已报销发票则整体拒绝。返回实际删除数量 */
+  deleteInvoices: (ids: string[]) => Promise<number>;
   reclassifyAll: () => Promise<number>;
   updateCategories: (next: CategoryDef[]) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
@@ -159,6 +162,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (inv.status === 'reimbursed') throw new Error('已报销发票不可删除，请先撤销对应报销记录');
       await removeInvoice(id);
       applyInvoices((prev) => prev.filter((i) => i.id !== id));
+    },
+    [applyInvoices],
+  );
+
+  const deleteInvoices = useCallback(
+    async (ids: string[]): Promise<number> => {
+      const unique = Array.from(new Set(ids));
+      const targets = unique.map((id) => invoicesRef.current.find((i) => i.id === id)).filter((i): i is Invoice => !!i);
+      if (targets.length === 0) return 0;
+      const locked = targets.filter((i) => i.status === 'reimbursed');
+      if (locked.length > 0) throw new Error(`所选发票中有 ${locked.length} 张已报销，请先撤销对应报销记录再删除`);
+      await removeInvoices(targets.map((i) => i.id));
+      const removed = new Set(targets.map((i) => i.id));
+      applyInvoices((prev) => prev.filter((i) => !removed.has(i.id)));
+      return targets.length;
     },
     [applyInvoices],
   );
@@ -336,6 +354,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateInvoice,
       reclassifyInvoice,
       deleteInvoice,
+      deleteInvoices,
       reclassifyAll,
       updateCategories,
       deleteCategory,
@@ -357,6 +376,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateInvoice,
       reclassifyInvoice,
       deleteInvoice,
+      deleteInvoices,
       reclassifyAll,
       updateCategories,
       deleteCategory,

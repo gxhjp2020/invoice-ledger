@@ -83,6 +83,14 @@ export async function removeInvoice(id: string): Promise<void> {
   await db.delete('invoices', id);
 }
 
+/** 批量删除发票（单个事务，全部成功或全部不生效） */
+export async function removeInvoices(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await getDb();
+  const tx = db.transaction('invoices', 'readwrite');
+  await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done]);
+}
+
 /**
  * 原子化采用报销方案：校验所选发票仍为未报销状态，全部标记为已报销并写入报销记录。
  * 返回更新后的发票列表；若存在状态冲突（如已被其他方案采用）抛出错误且不修改任何数据。

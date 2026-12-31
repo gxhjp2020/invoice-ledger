@@ -11,3 +11,6 @@ public/pdfjs/
 .DS_Store
 Thumbs.db
 _edgeprof*/
+
+# WorkBuddy 工作区记忆（本地）
+.workbuddy-ai/

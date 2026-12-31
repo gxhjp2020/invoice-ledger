@@ -478,3 +478,71 @@ test('设置：自定义分类、关键词重新归类、备份导出 / 导入�
   await page.getByRole('button', { name: /载入示例发票/ }).click();
   await expect(page.locator('.toast.info').last()).toContainText('无需重复载入');
 });
+
+test('发票库多选：全选 / 单选 / 跨筛选保留勾选 → 批量删除 → 持久化', async ({ page }) => {
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: /载入示例发票/ }).click();
+  await expect(page.locator('.toast.success').last()).toContainText('已载入 16 张示例发票', { timeout: 40_000 });
+  await page.locator('button[data-route="invoices"]').click();
+
+  const rows = page.locator('table tbody tr');
+  const selectAll = page.getByTestId('select-all');
+  const bulkBar = page.getByTestId('bulk-bar');
+  const rowChecks = rows.locator('input.row-check');
+  await expect(rows).toHaveCount(16);
+  await expect(selectAll).not.toBeChecked();
+  await expect(bulkBar).toHaveCount(0);
+
+  // 全选：只勾选未报销发票，工具条显示数量与合计
+  await selectAll.check();
+  await expect(rowChecks).toHaveCount(16);
+  for (let i = 0; i < 16; i++) await expect(rowChecks.nth(i)).toBeChecked();
+  await expect(selectAll).toBeChecked();
+  await expect(bulkBar).toContainText('已选 16 张');
+  await expect(bulkBar).toContainText(`合计 ${yuan(totalAll)}`);
+  await expect(page.locator('table tbody tr.is-selected')).toHaveCount(16);
+
+  // 取消第一行 → 表头复选框进入半选状态
+  await rowChecks.nth(0).uncheck();
+  await expect(bulkBar).toContainText('已选 15 张');
+  expect(await selectAll.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+  await expect(selectAll).not.toBeChecked();
+
+  // 切换品类筛选：筛选结果内的发票均已勾选 → 表头为全选；点击后仅取消筛选结果内的勾选
+  await page.getByLabel('按品类筛选').selectOption('fuel');
+  const fuelCount = manifest.invoices.filter((m) => m.categoryId === 'fuel').length;
+  await expect(rows).toHaveCount(fuelCount);
+  await expect(selectAll).toBeChecked();
+  await selectAll.uncheck();
+  await expect(rowChecks).toHaveCount(fuelCount);
+  for (let i = 0; i < fuelCount; i++) await expect(rowChecks.nth(i)).not.toBeChecked();
+  await expect(bulkBar).toContainText(`已选 ${15 - fuelCount} 张`);
+  await expect(bulkBar).toContainText('不在当前筛选结果内');
+
+  // 清除筛选 → 半选；再全选补齐到 16 张
+  await page.getByRole('button', { name: /清除筛选/ }).click();
+  await expect(rows).toHaveCount(16);
+  await expect(selectAll).not.toBeChecked();
+  expect(await selectAll.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+  await selectAll.check();
+  await expect(bulkBar).toContainText('已选 16 张');
+
+  // 取消 3 张后批量删除 13 张
+  await rowChecks.nth(2).uncheck();
+  await rowChecks.nth(5).uncheck();
+  await rowChecks.nth(9).uncheck();
+  await expect(bulkBar).toContainText('已选 13 张');
+  page.once('dialog', (d) => d.accept());
+  await bulkBar.getByRole('button', { name: /删除所选/ }).click();
+  await expect(page.locator('.toast.success').last()).toContainText('已删除 13 张发票');
+  await expect(rows).toHaveCount(3);
+  await expect(bulkBar).toHaveCount(0);
+  await expect(selectAll).not.toBeChecked();
+  for (let i = 0; i < 3; i++) await expect(rowChecks.nth(i)).not.toBeChecked();
+  await shoot(page, 'invoices-batch.png');
+
+  // 刷新后删除结果仍在
+  await page.reload();
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('.filter-summary')).toContainText('筛选结果 3 张');
+});
