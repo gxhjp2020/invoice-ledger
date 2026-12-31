@@ -1824,12 +1824,15 @@ textarea {
 }
 
 /* ============ 响应式 ============ */
+@media (max-width: 1340px) {
+  /* 两栏布局下「最近发票」表格需要约 620px，窄于此宽度改为上下堆叠，避免状态列被裁切 */
+  .dash-grid {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 1180px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .dash-grid {
-    grid-template-columns: 1fr;
   }
   .reimburse-layout {
     grid-template-columns: 1fr;
