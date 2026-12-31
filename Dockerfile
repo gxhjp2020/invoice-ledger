@@ -4,14 +4,24 @@
 # 多阶段构建：Node 阶段完成依赖安装与静态构建，运行阶段仅包含 nginx 与构建产物。
 #
 #   docker build -t invoice-ledger .
-#   docker run -d --name invoice-ledger -p 8080:80 invoice-ledger
+#   docker run -d --name invoice-ledger -p 127.0.0.1:8080:80 invoice-ledger
+#
+# 也可直接使用 GitHub Actions 发布的镜像：
+#   docker pull ghcr.io/gxhjp2020/invoice-ledger:latest
+#
+# 国内服务器构建较慢时可切换 npm 镜像源：
+#   docker build --build-arg NPM_REGISTRY=https://registry.npmmirror.com -t invoice-ledger .
 #
 # 说明：应用为纯前端本地处理（数据保存在使用者浏览器的 IndexedDB 中），
-# 容器只负责分发静态文件，不需要挂载数据卷。
+# 容器只负责分发静态文件，不需要挂载数据卷，也不需要任何环境变量 / 数据库。
 
 # ---------- 构建阶段 ----------
 FROM node:22-alpine AS build
 WORKDIR /app
+
+# npm 镜像源（默认官方源；可用 --build-arg NPM_REGISTRY=... 覆盖）
+ARG NPM_REGISTRY=https://registry.npmjs.org
+RUN npm config set registry "$NPM_REGISTRY"
 
 # 先只拷贝依赖清单，依赖未变化时可复用缓存层
 COPY package.json package-lock.json ./

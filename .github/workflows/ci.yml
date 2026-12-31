@@ -44,13 +44,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Docker image
-        run: docker build --tag invoice-ledger:ci .
+      - name: Validate compose file
+        run: docker compose config --quiet
+
+      - name: Build and start with Docker Compose
+        run: docker compose up -d --build
 
       - name: Smoke test container
         run: |
           set -euo pipefail
-          docker run -d --name invoice-ledger -p 8080:80 invoice-ledger:ci
           for i in $(seq 1 30); do
             if curl -fsS -o /dev/null http://127.0.0.1:8080/; then break; fi
             sleep 1
@@ -88,4 +90,4 @@ jobs:
 
       - name: Container logs on failure
         if: failure()
-        run: docker logs invoice-ledger || true
+        run: docker compose logs || true

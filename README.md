@@ -80,26 +80,86 @@ npm run dev                      # 启动开发服务器
 
 ## Docker 部署
 
-镜像为多阶段构建：`node:22-alpine` 安装依赖并执行 `npm run build`，运行阶段仅保留 `nginx:1.28-alpine` 与 `dist/` 静态产物（约 60 MB）。
+> 本项目是**纯前端静态站点**：没有后端、没有数据库，不需要 `.env` 或任何环境变量。容器只负责用 nginx 分发构建产物；发票数据保存在使用者浏览器的 IndexedDB 中，**不需要挂载数据卷**。
 
-**方式一：Docker Compose（推荐）**
+镜像为多阶段构建：`node:22-alpine` 安装依赖并执行 `npm run build`，运行阶段仅保留 `nginx:1.28-alpine` 与 `dist/` 静态产物。
+
+### 方式一：直接拉取已发布镜像（最快，无需克隆仓库）
+
+镜像发布在 GitHub Container Registry（`ghcr.io`），由 `.github/workflows/docker-publish.yml` 在推送 `v*` 标签时自动构建：
 
 ```bash
-docker compose up -d --build        # 默认映射到宿主机 8080 端口
-PORT=9000 docker compose up -d      # 自定义宿主机端口
+docker pull ghcr.io/gxhjp2020/invoice-ledger:1.1.0
+docker run -d --name invoice-ledger --restart unless-stopped \
+  -p 127.0.0.1:8080:80 \
+  ghcr.io/gxhjp2020/invoice-ledger:1.1.0
+```
+
+### 方式二：Docker Compose（克隆仓库，本地构建或拉取镜像）
+
+```bash
+git clone https://github.com/gxhjp2020/invoice-ledger.git
+cd invoice-ledger
+docker compose up -d --build        # 本地构建并启动；默认只监听 127.0.0.1:8080
+docker compose pull && docker compose up -d   # 直接拉取 ghcr.io 上的已发布镜像启动
+PORT=9000 BIND_IP=0.0.0.0 docker compose up -d   # 自定义端口 / 允许局域网直连
 docker compose logs -f              # 查看日志
 docker compose down                 # 停止并移除容器
 ```
 
-**方式二：docker build / docker run**
+国内服务器构建时 npm 官方源可能较慢，可切换镜像源：
+
+```bash
+NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build
+```
+
+### 方式三：docker build / docker run
 
 ```bash
 docker build -t invoice-ledger .
-docker run -d --name invoice-ledger -p 8080:80 --restart unless-stopped invoice-ledger
-# 或直接从仓库拉取构建：docker build -t invoice-ledger https://github.com/gxhjp2020/invoice-ledger.git
+docker run -d --name invoice-ledger -p 127.0.0.1:8080:80 --restart unless-stopped invoice-ledger
 ```
 
-启动后访问 `http://localhost:8080`。升级版本：`git pull && docker compose up -d --build`。
+启动后访问 `http://localhost:8080`。升级版本：`docker compose pull && docker compose up -d`（使用已发布镜像）或 `git pull && docker compose up -d --build`（本地构建）。
+
+### 宝塔面板部署（VPS + 域名 + HTTPS）
+
+1. **安装 Docker**：宝塔面板「软件商店」搜索 Docker 安装（或使用面板左侧「Docker」菜单）。
+2. **启动容器**（二选一）：
+   - 拉取已发布镜像（最省事）：
+     ```bash
+     docker pull ghcr.io/gxhjp2020/invoice-ledger:1.1.0
+     docker run -d --name invoice-ledger --restart unless-stopped -p 127.0.0.1:8080:80 ghcr.io/gxhjp2020/invoice-ledger:1.1.0
+     ```
+   - 克隆仓库本地构建：
+     ```bash
+     mkdir -p /www/wwwroot/invoice-ledger && cd /www/wwwroot/invoice-ledger
+     git clone https://github.com/gxhjp2020/invoice-ledger.git .
+     docker compose up -d --build
+     ```
+3. **本机验证**：`docker ps` 应看到 `invoice-ledger` 状态为 `Up ... (healthy)`；`curl -I http://127.0.0.1:8080/` 返回 `HTTP/1.1 200 OK`。
+4. **建站并反向代理**：宝塔「网站」→ 添加站点（填写域名，PHP 版本选「纯静态」，不创建数据库）→ 站点设置 → 反向代理 → 添加反向代理：
+   - 代理名称：`invoice-ledger`
+   - 目标 URL：`http://127.0.0.1:8080`
+   - 发送域名：`$host`（或留空）
+   - 保存后访问 `http://你的域名` 应直接打开应用。
+5. **开启 HTTPS**：站点设置 → SSL → Let's Encrypt → 申请证书，并开启「强制 HTTPS」。
+
+说明：
+
+- 容器端口默认只绑定 `127.0.0.1`，公网只能经宝塔的 Nginx（80/443）访问，**无需在防火墙放行 8080**。
+- 应用使用 hash 路由且资源为相对路径，反向代理直接整站转发即可，无需额外的 `location` 重写规则。
+- **不想用 Docker 也可以**：把 Release 中附带的 `invoice-ledger-1.1.0-dist.zip` 解压到宝塔站点根目录，就是一个纯静态站点（效果等价，只是没有下表中的 nginx 缓存 / 安全头配置）。
+
+常见问题：
+
+| 现象 | 排查 |
+| --- | --- |
+| `docker pull ghcr.io/...` 超时或失败 | 镜像发布在 `ghcr.io` 而不是 Docker Hub（`docker pull gxhjp2020/invoice-ledger` 不存在）；国内服务器可在 `/etc/docker/daemon.json` 配置可用的镜像加速，或改用「克隆仓库 + 本地构建」，或下载 Release 的静态包用宝塔静态站点 |
+| `docker compose up --build` 卡在 `npm ci` | 切换 npm 镜像源：`NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build` |
+| 宝塔反代 502 Bad Gateway | `docker ps` 确认容器在运行；`docker logs invoice-ledger` 查看原因；确认反代目标端口与容器映射端口（默认 8080）一致 |
+| 打开页面空白或资源 404 | 确认反向代理是整站转发到 `http://127.0.0.1:8080`，没有改写路径；清浏览器缓存后重试 |
+| 容器重建会丢数据吗？ | 不会。发票保存在浏览器 IndexedDB 中，与容器无关；换浏览器 / 换设备请用应用内「导出备份 / 导入恢复」 |
 
 **镜像内包含的站点配置**（`docker/nginx.conf`）：
 
@@ -112,9 +172,9 @@ docker run -d --name invoice-ledger -p 8080:80 --restart unless-stopped invoice-
 | 未知路径 | 回退到 `index.html`（应用使用 hash 路由，无服务端路由依赖） |
 | 健康检查 | 容器内置 `HEALTHCHECK`：`wget -q -O /dev/null http://127.0.0.1/` |
 
-**注意**：本应用是纯前端本地处理，**发票数据保存在使用者浏览器的 IndexedDB 中，不在容器里**，因此不需要挂载数据卷；删除或重建容器不会影响已导入的数据，但浏览器数据需通过应用内「导出备份」迁移。镜像不依赖任何外部网络，可离线运行；放在反向代理（Nginx / Caddy / Traefik）之后时，直接代理到容器 80 端口即可，构建产物使用相对路径并采用 hash 路由，挂在任意子路径下也能正常工作。
+镜像不依赖任何外部网络，可离线运行；放在反向代理（宝塔 Nginx / Caddy / Traefik）之后时，直接代理到容器 80 端口即可。
 
-相关文件：`Dockerfile`、`docker/nginx.conf`、`docker-compose.yml`、`.dockerignore`。CI 的 `docker` 任务会在每次提交时构建镜像并对容器做冒烟测试（入口页、gzip 与缓存头、`.mjs` MIME、wasm、示例清单、健康检查）。
+相关文件：`Dockerfile`、`docker/nginx.conf`、`docker-compose.yml`、`.dockerignore`、`.github/workflows/docker-publish.yml`。CI 的 `docker` 任务会在每次提交时校验 compose 文件、构建镜像并对容器做冒烟测试（入口页、gzip 与缓存头、`.mjs` MIME、wasm、示例清单、健康检查）。
 
 ## 在线体验
 

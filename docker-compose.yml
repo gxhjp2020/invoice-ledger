@@ -1,14 +1,19 @@
 services:
   invoice-ledger:
+    # 优先使用已发布镜像；本地没有该镜像时会根据 build 配置自行构建（等价于 docker compose up -d --build）
+    image: ghcr.io/gxhjp2020/invoice-ledger:latest
     build:
       context: .
       dockerfile: Dockerfile
-    image: invoice-ledger:latest
+      args:
+        # 国内服务器可切换 npm 镜像源：NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     container_name: invoice-ledger
     restart: unless-stopped
     ports:
-      # 宿主机端口可通过环境变量调整：PORT=9000 docker compose up -d
-      - "${PORT:-8080}:80"
+      # 默认只监听本机回环地址 127.0.0.1:8080，由宝塔 / Nginx 反向代理对外提供 HTTPS；
+      # 需要局域网或公网直接访问时设置 BIND_IP=0.0.0.0，改端口用 PORT=9000
+      - "${BIND_IP:-127.0.0.1}:${PORT:-8080}:80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
       interval: 30s
